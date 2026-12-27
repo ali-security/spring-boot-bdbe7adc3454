@@ -52,7 +52,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.convert.support.DefaultConversionService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.stereotype.Controller;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
@@ -198,6 +201,31 @@ class CloudFoundryMvcWebEndpointIntegrationTests {
 					.doesNotExist());
 	}
 
+	@Test
+	void unknownEndpointsAreForbidden() {
+		load(TestEndpointConfiguration.class,
+				(client) -> client.get()
+					.uri("/cfApplication/unknown")
+					.accept(MediaType.APPLICATION_JSON)
+					.exchange()
+					.expectStatus()
+					.isForbidden());
+	}
+
+	@Test
+	void applicationEndpointsMappedBeneathCloudFoundryPathAreForbidden() {
+		load(ApplicationEndpointConfiguration.class,
+				(client) -> client.get()
+					.uri("/cfApplication/admin")
+					.accept(MediaType.APPLICATION_JSON)
+					.exchange()
+					.expectStatus()
+					.isForbidden()
+					.expectBody()
+					.jsonPath("secret")
+					.doesNotExist());
+	}
+
 	private AnnotationConfigServletWebServerApplicationContext createApplicationContext(Class<?>... config) {
 		return new AnnotationConfigServletWebServerApplicationContext(config);
 	}
@@ -320,6 +348,33 @@ class CloudFoundryMvcWebEndpointIntegrationTests {
 		@ReadOperation
 		Map<String, Object> readAll() {
 			return Collections.singletonMap("All", true);
+		}
+
+	}
+
+	/**
+	 * An application controller mapped beneath the Cloud Foundry base path. Such a
+	 * mapping is not recommended but must not be reachable, as the Cloud Foundry paths
+	 * are not protected by Spring Security.
+	 */
+	@Controller
+	static class ApplicationController {
+
+		@GetMapping(path = "/cfApplication/admin", produces = MediaType.APPLICATION_JSON_VALUE)
+		@ResponseBody
+		Map<String, Object> admin() {
+			return Collections.singletonMap("secret", true);
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	@Import(TestEndpointConfiguration.class)
+	static class ApplicationEndpointConfiguration {
+
+		@Bean
+		ApplicationController applicationController() {
+			return new ApplicationController();
 		}
 
 	}
